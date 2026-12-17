@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#171051"/><stop offset="1" stop-color="#56209a"/>
+    </linearGradient>
+    <linearGradient id="shade" x2=".15" y2="1">
+      <stop offset=".25" stop-color="#0d0724" stop-opacity="0"/><stop offset="1" stop-color="#0d0724" stop-opacity=".93"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="300" fill="url(#sky)"/>
+  <defs>
+    <linearGradient id="light"><stop stop-color="#4cd3fd"/><stop offset=".48" stop-color="#a78aff"/><stop offset="1" stop-color="#ff6fb0"/></linearGradient>
+    <ellipse id="ring" rx="203" ry="94"/>
+  </defs>
+  <g fill="none" stroke="url(#light)" stroke-width="2.5" transform="translate(378 132) rotate(-28)">
+    <use href="#ring" transform="translate(-60 0) rotate(-30)"/>
+    <use href="#ring" transform="translate(-54 0) rotate(-27)"/>
+    <use href="#ring" transform="translate(-48 0) rotate(-24)"/>
+    <use href="#ring" transform="translate(-42 0) rotate(-21)"/>
+    <use href="#ring" transform="translate(-36 0) rotate(-18)"/>
+    <use href="#ring" transform="translate(-30 0) rotate(-15)"/>
+    <use href="#ring" transform="translate(-24 0) rotate(-12)"/>
+    <use href="#ring" transform="translate(-18 0) rotate(-9)"/>
+    <use href="#ring" transform="translate(-12 0) rotate(-6)"/>
+    <use href="#ring" transform="translate(-6 0) rotate(-3)"/>
+    <use href="#ring" transform="translate(0 0) rotate(0)"/>
+    <use href="#ring" transform="translate(6 0) rotate(3)"/>
+    <use href="#ring" transform="translate(12 0) rotate(6)"/>
+    <use href="#ring" transform="translate(18 0) rotate(9)"/>
+    <use href="#ring" transform="translate(24 0) rotate(12)"/>
+    <use href="#ring" transform="translate(30 0) rotate(15)"/>
+    <use href="#ring" transform="translate(36 0) rotate(18)"/>
+    <use href="#ring" transform="translate(42 0) rotate(21)"/>
+    <use href="#ring" transform="translate(48 0) rotate(24)"/>
+    <use href="#ring" transform="translate(54 0) rotate(27)"/>
+  </g>
+  <rect width="600" height="300" fill="url(#shade)"/>
+</svg>

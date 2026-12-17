@@ -1,0 +1,17 @@
+{
+  "name": "scalepass",
+  "private": true,
+  "type": "module",
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev": "concurrently -k -n api,web \"npm run dev -w @scalepass/api\" \"npm run dev -w @scalepass/web\"",
+    "build": "tsc --noEmit && npm run build -w @scalepass/web",
+    "test": "tsx --test apps/api/src/app.test.ts apps/web/src/booking.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "concurrently": "^9.2.1",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.3"
+  }
+}
