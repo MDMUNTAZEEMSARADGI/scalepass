@@ -5,6 +5,8 @@ interface Booking {
   seats: string[]
 }
 
+export const MAX_SEATS_PER_BOOKING = 4
+
 const initialState: Booking = { eventId: null, seats: [] }
 
 // Only the customer's draft belongs here. Prices and availability stay in RTK Query.
@@ -21,7 +23,7 @@ const booking = createSlice({
       const seat = action.payload
       if (state.seats.includes(seat)) {
         state.seats = state.seats.filter((id) => id !== seat)
-      } else {
+      } else if (state.seats.length < MAX_SEATS_PER_BOOKING) {
         state.seats.push(seat)
       }
     },

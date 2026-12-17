@@ -13,6 +13,18 @@ test('select, deselect and clear seats', () => {
   assert.deepEqual(booking(draft, clearSeats()).seats, [])
 })
 
+test('a draft ignores a fifth seat but allows swapping a selected seat', () => {
+  let draft = booking(undefined, chooseEvent('sundown'))
+  for (const id of ['D1', 'D2', 'D3', 'D4', 'D5']) {
+    draft = booking(draft, toggleSeat(id))
+  }
+  assert.deepEqual(draft.seats, ['D1', 'D2', 'D3', 'D4'])
+
+  draft = booking(draft, toggleSeat('D2'))
+  draft = booking(draft, toggleSeat('D5'))
+  assert.deepEqual(draft.seats, ['D1', 'D3', 'D4', 'D5'])
+})
+
 test('only switching events clears the draft', () => {
   const show = booking(undefined, chooseEvent('orbit'))
   const draft = booking(show, toggleSeat('C1'))

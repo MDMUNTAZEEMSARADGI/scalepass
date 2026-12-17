@@ -17,8 +17,10 @@ Run `npm test` for API, cache and reducer tests. Run `npm run build` to type-che
 3. Select **Sundown Sessions**, then A4 and A5. Each click dispatches `toggleSeat` in [booking.ts](apps/web/src/booking.ts). The total comes from the selected seat count multiplied by the cached price.
 4. Switch shows. The draft resets. The show list is already cached, so no extra request is needed.
 
-## First exercise
+## Four-seat limit
 
-Limit each draft to four seats. Add a test in [booking.test.ts](apps/web/src/booking.test.ts) first. Select five different seats and expect only the first four to remain. Make sure a customer can still deselect a seat at the limit.
+Select D1 through D4 for **Sundown Sessions**. D5 now has a dashed outline and cannot be selected. Deselect D2 and you can pick D5. Solid grey seats are sold.
+
+In [booking.ts](apps/web/src/booking.ts), `toggleSeat` handles removal first so you can still swap seats at the limit. The [reducer test](apps/web/src/booking.test.ts) dispatches a fifth selection directly to verify the limit even when the UI is bypassed.
 
 This demo has no database or checkout. Selecting a seat only changes the current browser's Redux state. A real reservation will need the server to check availability and enforce limits.

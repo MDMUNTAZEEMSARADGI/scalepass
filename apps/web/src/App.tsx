@@ -3,7 +3,7 @@ import { useDispatch, useSelector } from 'react-redux'
 import { ArrowRight, CalendarDays, Check, MapPin, Ticket, X } from 'lucide-react'
 import { rows, seatsPerRow, type Show } from '../../../packages/types/event.ts'
 import { useGetEventsQuery } from './eventsApi.ts'
-import { chooseEvent, clearSeats, toggleSeat } from './booking.ts'
+import { chooseEvent, clearSeats, MAX_SEATS_PER_BOOKING, toggleSeat } from './booking.ts'
 import type { RootState } from './store.ts'
 
 const rupees = new Intl.NumberFormat('en-IN', {
@@ -45,6 +45,7 @@ function BookingPage({ events }: { events: Show[] }) {
   const { eventId, seats } = useSelector((state: RootState) => state.booking)
   const show = events.find((event) => event.id === eventId) ?? events[0]
   const total = rupees.format(show.priceInRupees * seats.length)
+  const atLimit = seats.length >= MAX_SEATS_PER_BOOKING
   const review = useRef<HTMLDialogElement>(null)
 
   return <div className="layout">
@@ -75,13 +76,20 @@ function BookingPage({ events }: { events: Show[] }) {
         </div>
       </div>
       <div className="map">
+        <p role="status" className="mb-4 text-center text-sm text-slate-600">
+          <strong className="text-violet-700">{seats.length} of {MAX_SEATS_PER_BOOKING} seats selected</strong>
+          {atLimit && ' · Deselect a seat to choose another.'}
+        </p>
         <div className="stage">Stage</div>
         {rows.map((row) => <div className="row" key={row}>
           <span>{row}</span>
           {Array.from({ length: seatsPerRow }, (_, index) => {
             const id = row + (index + 1)
-            return <button key={id} className="seat" disabled={show.unavailable.includes(id)}
-              aria-label={'Seat ' + id} aria-pressed={seats.includes(id)}
+            const sold = show.unavailable.includes(id)
+            const selected = seats.includes(id)
+            return <button key={id} className={sold ? 'seat sold' : 'seat'}
+              disabled={sold || (atLimit && !selected)}
+              aria-label={'Seat ' + id + (sold ? ', sold' : '')} aria-pressed={selected}
               onClick={() => dispatch(toggleSeat(id))}>{index + 1}</button>
           })}
           <span>{row}</span>
