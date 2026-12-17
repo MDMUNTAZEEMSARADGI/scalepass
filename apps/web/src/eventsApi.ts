@@ -1,5 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react'
-import type { BookingQuote, BookingRequest, ConfirmedBooking, Show } from '../../../packages/types/event.ts'
+import type { BookingRequest, ConfirmedBooking, SeatHold, Show } from '../../../packages/types/event.ts'
 
 // RTK Query owns the list returned by Express, including loading and error state.
 export const eventsApi = createApi({
@@ -10,15 +10,19 @@ export const eventsApi = createApi({
       query: () => 'events',
       providesTags: ['Events'],
     }),
-    validateBooking: builder.mutation<BookingQuote, BookingRequest>({
-      query: (body) => ({ url: 'bookings/validate', method: 'POST', body }),
-      invalidatesTags: (_result, error) => error?.status === 409 ? ['Events'] : [],
+    createHold: builder.mutation<SeatHold, BookingRequest>({
+      query: (body) => ({ url: 'holds', method: 'POST', body }),
+      invalidatesTags: ['Events'],
     }),
-    confirmBooking: builder.mutation<ConfirmedBooking, BookingRequest>({
+    releaseHold: builder.mutation<void, string>({
+      query: (holdToken) => ({ url: 'holds/release', method: 'POST', body: { holdToken } }),
+      invalidatesTags: ['Events'],
+    }),
+    confirmBooking: builder.mutation<ConfirmedBooking, BookingRequest & { holdToken: string }>({
       query: (body) => ({ url: 'bookings', method: 'POST', body }),
       invalidatesTags: ['Events'],
     }),
   }),
 })
 
-export const { useGetEventsQuery, useValidateBookingMutation, useConfirmBookingMutation } = eventsApi
+export const { useGetEventsQuery, useCreateHoldMutation, useReleaseHoldMutation, useConfirmBookingMutation } = eventsApi

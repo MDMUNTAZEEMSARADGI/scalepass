@@ -13,6 +13,8 @@ export function createPool(schema = 'public') {
 }
 
 export async function setupDatabase(pool: Pool) {
-  const sql = await readFile(new URL('../db/001-bookings.sql', import.meta.url), 'utf8')
-  await pool.query(sql)
+  for (const file of ['001-bookings.sql', '002-seat-holds.sql']) {
+    const sql = await readFile(new URL('../db/' + file, import.meta.url), 'utf8')
+    await pool.query(sql)
+  }
 }

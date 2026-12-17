@@ -5,6 +5,7 @@ export interface Show {
   startsAt: string
   priceInRupees: number
   unavailable: string[]
+  held: string[]
 }
 
 export const rows = ['A', 'B', 'C', 'D', 'E', 'F']
@@ -23,4 +24,10 @@ export interface BookingQuote extends BookingRequest {
 
 export interface ConfirmedBooking extends BookingQuote {
   bookingId: string
+}
+
+export interface SeatHold extends BookingQuote {
+  holdToken: string
+  expiresAt: string
+  serverTime: string
 }

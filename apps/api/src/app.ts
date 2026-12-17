@@ -1,7 +1,7 @@
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express'
 import type { Pool } from 'pg'
 import { MAX_SEATS_PER_BOOKING, rows, seatsPerRow, type BookingQuote } from '../../../packages/types/event.ts'
-import { confirmBooking, conflict, getEvents } from './bookings.ts'
+import { confirmBooking, conflict, createHold, getEvents, releaseHold } from './bookings.ts'
 
 const validSeats = new Set(rows.flatMap((row) =>
   Array.from({ length: seatsPerRow }, (_, index) => row + (index + 1)),
@@ -24,7 +24,14 @@ const validateSelection: RequestHandler = (req, res, next) => {
   next()
 }
 
-export function createApp(pool: Pool) {
+function isHoldToken(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)
+}
+
+export function createApp(pool: Pool, holdSeconds = 300) {
+  if (!Number.isInteger(holdSeconds) || holdSeconds < 1 || holdSeconds > 3600) {
+    throw new Error('SCALEPASS_HOLD_SECONDS must be a whole number from 1 to 3600.')
+  }
   const app = express()
   app.get('/api/events', async (_req, res) => {
     res.json(await getEvents(pool))
@@ -37,7 +44,7 @@ export function createApp(pool: Pool) {
     if (!show) {
       return res.status(404).json({ message: 'Event not found.' })
     }
-    const unavailable = show.unavailable.filter((seat) => seats.includes(seat))
+    const unavailable = [...show.unavailable, ...show.held].filter((seat) => seats.includes(seat))
     if (unavailable.length) {
       return res.status(409).json(conflict(unavailable).body)
     }
@@ -50,7 +57,22 @@ export function createApp(pool: Pool) {
     return res.json(quote)
   })
 
+  app.post('/api/holds', parseBody, validateSelection, async (req, res) => {
+    const result = await createHold(pool, req.body, holdSeconds)
+    res.set('Cache-Control', 'no-store').status(result.status).json(result.body)
+  })
+
+  app.post('/api/holds/release', parseBody, async (req, res) => {
+    const token = req.body?.holdToken
+    if (!isHoldToken(token)) return res.status(400).json({ message: 'Provide a valid hold token.' })
+    await releaseHold(pool, token)
+    return res.sendStatus(204)
+  })
+
   app.post('/api/bookings', parseBody, validateSelection, async (req, res) => {
+    if (req.body.holdToken !== undefined && !isHoldToken(req.body.holdToken)) {
+      return res.status(400).json({ message: 'Provide a valid hold token.' })
+    }
     const result = await confirmBooking(pool, req.body)
     res.status(result.status).json(result.body)
   })

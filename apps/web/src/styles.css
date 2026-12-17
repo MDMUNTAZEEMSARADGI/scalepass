@@ -46,7 +46,8 @@ h2 { font-size: 23px; margin-bottom: 20px; }
 .seat, .legend i { border: 1.5px solid #aaa0d0; background: #faf9ff; border-radius: 24% 24% 16% 16%; color: #524779; aspect-ratio: 1; }
 .seat:enabled:hover { background: #e6deff; border-color: var(--accent); }
 .seat[aria-pressed=true], .seat[aria-pressed=true]:hover, .legend .chosen { background: var(--accent); border-color: var(--accent); color: white; }
-.seat:disabled:not(.sold) { border-style: dashed; color: var(--muted); cursor: not-allowed; }
+.seat:disabled:not(.sold, .held) { border-style: dashed; color: var(--muted); cursor: not-allowed; }
+.seat.held, .legend .held { background: #fff1cb; color: #854600; border-color: #dc951c; }
 .seat.sold, .legend .taken { background: #e9e9f0; color: transparent; border-color: #e9e9f0; }
 .legend { color: var(--muted); margin-top: 30px; font-size: 13px; }
 .legend i { width: 15px; }

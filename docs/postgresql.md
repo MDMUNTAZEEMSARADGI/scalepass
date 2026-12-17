@@ -78,7 +78,7 @@ npm.cmd run db:setup
 
 1. Skip the first line if Docker Desktop is already running. The server section of `docker version` confirms the engine is reachable.
 2. Compose reads [compose.yaml](../compose.yaml), downloads the image if missing, creates a named volume and starts the database. `-d` runs it in the background. `--wait` waits for the health check. `npm.cmd run db:up` is the same Compose command.
-3. The image initializes the user and database on an empty volume. [setup.ts](../apps/api/src/setup.ts) then runs [001-bookings.sql](../apps/api/db/001-bookings.sql). Expect `ScalePass tables and demo events are ready.` Running it again skips existing tables and seed rows. It does not erase bookings.
+3. The image initializes the user and database on an empty volume. [setup.ts](../apps/api/src/setup.ts) runs [001-bookings.sql](../apps/api/db/001-bookings.sql) and [002-seat-holds.sql](../apps/api/db/002-seat-holds.sql). Expect `ScalePass tables and demo events are ready.` Running it again preserves existing bookings.
 
 Check the server, tables, primary key and storage.
 
@@ -95,7 +95,7 @@ docker volume inspect scalepass_pgdata --format '{{.Name}}'
 | --- | --- |
 | events | Three events, start times, venues and ticket prices |
 | bookings | One row per successful confirmation with the price per seat at booking time |
-| booked_seats | One row per sold seat at an event. The initial 38 sample seats have a null booking ID. |
+| booked_seats | One row per sold or held seat at an event. Sold seats have a null hold token. The initial 38 sample seats also have a null booking ID. |
 
 ## 4. Start the app and check the API
 
@@ -103,12 +103,12 @@ In one terminal run `npm.cmd run dev` unless the app is already running. Open [S
 
 ```powershell
 $api = 'http://127.0.0.1:4000/api'
-Invoke-RestMethod "$api/events" | Select-Object id, name, priceInRupees, unavailable
+(Invoke-RestMethod "$api/events") | Select-Object id, name, priceInRupees, unavailable
 $body = @{ eventId = 'sundown'; seats = @('D1', 'D2') } | ConvertTo-Json
 Invoke-RestMethod -Method Post -Uri "$api/bookings/validate" -ContentType 'application/json' -Body $body
 ```
 
-Expect ₹2,400 if both seats are available. Review is read-only. If you get a conflict, pick other seats.
+Expect ₹2,400 if both seats are available. This validation endpoint is read-only. The browser now uses the [temporary hold endpoint](seat-holds.md) for **Hold & review**. If you get a conflict, pick other seats.
 
 **Optional write.** This next command saves a real row in the local demo database. Run it only when you want to book the seats you just reviewed. You can also click **Confirm booking** in the browser.
 
@@ -140,11 +140,11 @@ The second test checks group rollback. If D2 is taken and a customer requests D1
 
 ## 6. Understand the fix in the code
 
-A review is a snapshot. Both customers can read “available” before either writes. The deciding operation happens inside [confirmBooking](../apps/api/src/bookings.ts).
+This race test exercises the direct API. A validation response is a snapshot. Both customers can read “available” before either writes. The deciding operation happens inside [confirmBooking](../apps/api/src/bookings.ts).
 
 1. Take one connection from the pool and issue `BEGIN`. Insert the booking using the price stored in the events table.
 2. Insert all requested seats in a consistent order. The database enforces `PRIMARY KEY (event_id, seat_id)`. For example, only one row can represent `('sundown', 'D1')`.
-3. `ON CONFLICT DO NOTHING` skips seats already taken. `RETURNING seat_id` tells the API exactly which seats it obtained.
+3. `ON CONFLICT DO UPDATE` only replaces expired holds. Sold seats and active holds are skipped. `RETURNING seat_id` tells the API exactly which seats it obtained.
 4. If the count matches the request, `COMMIT` saves the group. Otherwise `ROLLBACK` undoes the booking and any seats inserted by that attempt. The API returns HTTP 409.
 5. Release the connection. RTK Query refreshes the seat map on the browser that submitted the request.
 
@@ -160,7 +160,7 @@ At the `scalepass=#` prompt, run these SQL statements.
 
 ```sql
 SELECT event_id, count(*) AS sold
-FROM booked_seats GROUP BY event_id ORDER BY event_id;
+FROM booked_seats WHERE hold_token IS NULL GROUP BY event_id ORDER BY event_id;
 
 SELECT b.id, b.event_id, array_agg(s.seat_id ORDER BY s.seat_id) AS seats,
        count(*) * b.price_in_rupees AS total_rupees
