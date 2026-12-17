@@ -23,4 +23,16 @@ Select D1 through D4 for **Sundown Sessions**. D5 now has a dashed outline and c
 
 In [booking.ts](apps/web/src/booking.ts), `toggleSeat` handles removal first so you can still swap seats at the limit. The [reducer test](apps/web/src/booking.test.ts) dispatches a fifth selection directly to verify the limit even when the UI is bypassed.
 
-This demo has no database or checkout. Selecting a seat only changes the current browser's Redux state. A real reservation will need the server to check availability and enforce limits.
+## Backend validation
+
+Click **Review** to send the event ID and seat IDs to `POST /api/bookings/validate`. Express checks the selection and calculates the total from the event price. Try the same request directly in PowerShell while the development servers are running.
+
+```powershell
+$url = 'http://127.0.0.1:4000/api/bookings/validate'
+$body = @{ eventId = 'sundown'; seats = @('D1', 'D2') } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri $url -ContentType 'application/json' -Body $body
+```
+
+Expect a total of ₹2,400. Try D1 through D5 together to get HTTP 400. Try A2 for Sundown Sessions to get HTTP 409 because that seat is sold. An unknown event returns HTTP 404.
+
+The demo has no database or checkout. Review does not hold seats. A future booking endpoint must recheck availability and reserve seats in one transaction.

@@ -9,3 +9,14 @@ export interface Show {
 
 export const rows = ['A', 'B', 'C', 'D', 'E', 'F']
 export const seatsPerRow = 10
+export const MAX_SEATS_PER_BOOKING = 4
+
+export interface BookingRequest {
+  eventId: string
+  seats: string[]
+}
+
+export interface BookingQuote extends BookingRequest {
+  priceInRupees: number
+  totalInRupees: number
+}

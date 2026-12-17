@@ -1,11 +1,10 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
+import { MAX_SEATS_PER_BOOKING } from '../../../packages/types/event.ts'
 
 interface Booking {
   eventId: string | null
   seats: string[]
 }
-
-export const MAX_SEATS_PER_BOOKING = 4
 
 const initialState: Booking = { eventId: null, seats: [] }
 

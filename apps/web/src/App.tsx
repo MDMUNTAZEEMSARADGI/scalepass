@@ -1,9 +1,9 @@
 import { useRef } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { ArrowRight, CalendarDays, Check, MapPin, Ticket, X } from 'lucide-react'
-import { rows, seatsPerRow, type Show } from '../../../packages/types/event.ts'
-import { useGetEventsQuery } from './eventsApi.ts'
-import { chooseEvent, clearSeats, MAX_SEATS_PER_BOOKING, toggleSeat } from './booking.ts'
+import { MAX_SEATS_PER_BOOKING, rows, seatsPerRow, type Show } from '../../../packages/types/event.ts'
+import { useGetEventsQuery, useValidateBookingMutation } from './eventsApi.ts'
+import { chooseEvent, clearSeats, toggleSeat } from './booking.ts'
 import type { RootState } from './store.ts'
 
 const rupees = new Intl.NumberFormat('en-IN', {
@@ -47,6 +47,16 @@ function BookingPage({ events }: { events: Show[] }) {
   const total = rupees.format(show.priceInRupees * seats.length)
   const atLimit = seats.length >= MAX_SEATS_PER_BOOKING
   const review = useRef<HTMLDialogElement>(null)
+  const [validateBooking, { data: quote, error, isLoading, reset }] = useValidateBookingMutation()
+  const details = error && 'data' in error ? error.data : null
+  const message = details && typeof details === 'object' && 'message' in details && typeof details.message === 'string'
+    ? details.message
+    : 'Couldn’t check these seats. Please try again.'
+
+  function reviewSeats() {
+    validateBooking({ eventId: show.id, seats })
+    review.current?.showModal()
+  }
 
   return <div className="layout">
     <section>
@@ -104,19 +114,23 @@ function BookingPage({ events }: { events: Show[] }) {
           {seats.length > 0 && <button className="link ml-3" onClick={() => dispatch(clearSeats())}>Clear</button>}
           <p>{seats.length ? seats.join(', ') : 'Choose from the map above'}</p>
         </div>
-        <button className="primary" disabled={!seats.length} onClick={() => review.current?.showModal()}>
+        <button className="primary" disabled={!seats.length} onClick={reviewSeats}>
           Review <ArrowRight size={18} />
         </button>
       </div>
     </section>
-    <dialog ref={review} aria-labelledby="review-title">
+    <dialog ref={review} aria-labelledby="review-title" onClose={reset}>
       <form method="dialog">
         <button aria-label="Close review" className="float-right p-1"><X size={20} /></button>
         <h2 id="review-title">Your selection</h2>
         <h3 className="font-bold">{show.name}</h3>
-        <p className="my-3">Seats {seats.join(', ')}</p>
-        <strong>{seats.length} × {rupees.format(show.priceInRupees)} = {total}</strong>
-        <p className="my-5 text-sm text-slate-600">This is a demo. No seats have been reserved.</p>
+        {isLoading && <p className="my-5" role="status">Checking seats and price…</p>}
+        {error && <p className="my-5 text-red-700" role="alert">{message}</p>}
+        {quote && <>
+          <p className="my-3">Seats {quote.seats.join(', ')}</p>
+          <strong>{quote.seats.length} × {rupees.format(quote.priceInRupees)} = {rupees.format(quote.totalInRupees)}</strong>
+          <p className="my-5 text-sm text-slate-600">Availability checked. No seats have been reserved.</p>
+        </>}
         <button className="primary w-full">Back to seats</button>
       </form>
     </dialog>
