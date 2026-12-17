@@ -4,9 +4,12 @@
   "type": "module",
   "workspaces": ["apps/*"],
   "scripts": {
+    "db:up": "docker compose up -d --wait db",
+    "db:setup": "tsx apps/api/src/setup.ts",
+    "test:race": "tsx --test apps/api/src/race.test.ts",
     "dev": "concurrently -k -n api,web \"npm run dev -w @scalepass/api\" \"npm run dev -w @scalepass/web\"",
     "build": "tsc --noEmit && npm run build -w @scalepass/web",
-    "test": "tsx --test apps/api/src/app.test.ts apps/web/src/booking.test.ts"
+    "test": "tsx --test apps/api/src/app.test.ts apps/api/src/race.test.ts apps/web/src/booking.test.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -1,4 +1,7 @@
-import { app } from './app.ts'
+import { createApp } from './app.ts'
+import { createPool } from './database.ts'
+
+const app = createApp(createPool())
 
 app.listen(4000, '127.0.0.1', (error) => {
   if (error) throw error

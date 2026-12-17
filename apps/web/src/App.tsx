@@ -2,7 +2,7 @@ import { useRef } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { ArrowRight, CalendarDays, Check, MapPin, Ticket, X } from 'lucide-react'
 import { MAX_SEATS_PER_BOOKING, rows, seatsPerRow, type Show } from '../../../packages/types/event.ts'
-import { useGetEventsQuery, useValidateBookingMutation } from './eventsApi.ts'
+import { useConfirmBookingMutation, useGetEventsQuery, useValidateBookingMutation } from './eventsApi.ts'
 import { chooseEvent, clearSeats, toggleSeat } from './booking.ts'
 import type { RootState } from './store.ts'
 
@@ -47,15 +47,26 @@ function BookingPage({ events }: { events: Show[] }) {
   const total = rupees.format(show.priceInRupees * seats.length)
   const atLimit = seats.length >= MAX_SEATS_PER_BOOKING
   const review = useRef<HTMLDialogElement>(null)
-  const [validateBooking, { data: quote, error, isLoading, reset }] = useValidateBookingMutation()
+  const [validateBooking, validation] = useValidateBookingMutation()
+  const [confirmBooking, confirmation] = useConfirmBookingMutation()
+  const quote = confirmation.data ?? validation.data
+  const error = confirmation.error ?? validation.error
   const details = error && 'data' in error ? error.data : null
   const message = details && typeof details === 'object' && 'message' in details && typeof details.message === 'string'
     ? details.message
-    : 'Couldn’t check these seats. Please try again.'
+    : 'Couldn’t verify the booking. Refresh the seat map before trying again.'
 
   function reviewSeats() {
     validateBooking({ eventId: show.id, seats })
     review.current?.showModal()
+  }
+
+  function closeReview() {
+    if (confirmation.isSuccess || (error && 'status' in error && error.status === 409)) {
+      dispatch(clearSeats())
+    }
+    validation.reset()
+    confirmation.reset()
   }
 
   return <div className="layout">
@@ -119,19 +130,28 @@ function BookingPage({ events }: { events: Show[] }) {
         </button>
       </div>
     </section>
-    <dialog ref={review} aria-labelledby="review-title" onClose={reset}>
+    <dialog ref={review} aria-labelledby="review-title" onClose={closeReview}
+      onCancel={(event) => { if (confirmation.isLoading) event.preventDefault() }}>
       <form method="dialog">
-        <button aria-label="Close review" className="float-right p-1"><X size={20} /></button>
-        <h2 id="review-title">Your selection</h2>
+        <button disabled={confirmation.isLoading} aria-label="Close review" className="float-right p-1"><X size={20} /></button>
+        <h2 id="review-title">{confirmation.isSuccess ? 'Booking confirmed' : 'Your selection'}</h2>
         <h3 className="font-bold">{show.name}</h3>
-        {isLoading && <p className="my-5" role="status">Checking seats and price…</p>}
+        {validation.isLoading && <p className="my-5" role="status">Checking seats and price…</p>}
         {error && <p className="my-5 text-red-700" role="alert">{message}</p>}
-        {quote && <>
+        {quote && !error && <>
           <p className="my-3">Seats {quote.seats.join(', ')}</p>
           <strong>{quote.seats.length} × {rupees.format(quote.priceInRupees)} = {rupees.format(quote.totalInRupees)}</strong>
-          <p className="my-5 text-sm text-slate-600">Availability checked. No seats have been reserved.</p>
+          {confirmation.data
+            ? <p role="status" className="my-5 text-sm text-slate-600">Booking ID <code className="break-all">{confirmation.data.bookingId}</code></p>
+            : <>
+              <p className="my-5 text-sm text-slate-600">Seats are available until someone books them. This demo saves your booking without taking payment.</p>
+              <button type="button" className="primary w-full" disabled={confirmation.isLoading}
+                onClick={() => confirmBooking({ eventId: quote.eventId, seats: quote.seats })}>
+                {confirmation.isLoading ? 'Confirming…' : 'Confirm booking'}
+              </button>
+            </>}
         </>}
-        <button className="primary w-full">Back to seats</button>
+        <button disabled={confirmation.isLoading} className="link mt-4 w-full">Back to seats</button>
       </form>
     </dialog>
   </div>

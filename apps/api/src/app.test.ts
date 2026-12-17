@@ -1,22 +1,10 @@
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { app } from "./app.ts";
+import { startApi } from "./testApi.ts";
 import { rows, seatsPerRow, type Show } from "../../../packages/types/event.ts";
 
-async function startApi(t: TestContext) {
-  const server = app.listen(0, "127.0.0.1");
-  t.after(() => {
-    server.close();
-  });
-  await once(server, "listening");
-  const address = server.address();
-  assert.ok(address && typeof address === "object");
-  return "http://127.0.0.1:" + address.port + "/api";
-}
-
 test("GET /api/events provides unique shows with valid seat maps and prices", async (t) => {
-  const api = await startApi(t);
+  const { api } = await startApi(t);
   const response = await fetch(api + "/events");
   assert.equal(response.status, 200);
   const events = (await response.json()) as Show[];
@@ -32,7 +20,7 @@ test("GET /api/events provides unique shows with valid seat maps and prices", as
 });
 
 test("POST /api/bookings/validate checks the request independently of the browser", async (t) => {
-  const api = await startApi(t);
+  const { api } = await startApi(t);
   const validate = (body: unknown) =>
     fetch(api + "/bookings/validate", {
       method: "POST",

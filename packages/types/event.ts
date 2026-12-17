@@ -20,3 +20,7 @@ export interface BookingQuote extends BookingRequest {
   priceInRupees: number
   totalInRupees: number
 }
+
+export interface ConfirmedBooking extends BookingQuote {
+  bookingId: string
+}
