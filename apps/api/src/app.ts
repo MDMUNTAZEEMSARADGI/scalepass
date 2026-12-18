@@ -28,7 +28,7 @@ function isHoldToken(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)
 }
 
-export function createApp(pool: Pool, holdSeconds = 300) {
+export function createApp(pool: Pool, limitHolds: RequestHandler, holdSeconds = 300) {
   if (!Number.isInteger(holdSeconds) || holdSeconds < 1 || holdSeconds > 3600) {
     throw new Error('SCALEPASS_HOLD_SECONDS must be a whole number from 1 to 3600.')
   }
@@ -57,7 +57,7 @@ export function createApp(pool: Pool, holdSeconds = 300) {
     return res.json(quote)
   })
 
-  app.post('/api/holds', parseBody, validateSelection, async (req, res) => {
+  app.post('/api/holds', limitHolds, parseBody, validateSelection, async (req, res) => {
     const result = await createHold(pool, req.body, holdSeconds)
     res.set('Cache-Control', 'no-store').status(result.status).json(result.body)
   })

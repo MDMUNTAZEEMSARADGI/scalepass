@@ -9,25 +9,27 @@ interface Props {
   hold?: SeatHold
   holdError: unknown
   onClose: () => void
+  onRetry: () => void
   refreshSeats: () => void
 }
 
 function requestError(error: unknown) {
-  if (error && typeof error === 'object' && 'data' in error) {
-    const data = error.data
-    if (data && typeof data === 'object' && 'message' in data && typeof data.message === 'string') {
-      return data.message
-    }
+  const fallback = 'Couldn’t verify the request. Check the seat map before trying again.'
+  if (!error || typeof error !== 'object' || !('data' in error)) return { message: fallback }
+  const data = error.data
+  if (!data || typeof data !== 'object') return { message: fallback }
+  const limited = 'status' in error && error.status === 429
+  return {
+    message: 'message' in data && typeof data.message === 'string' ? data.message : fallback,
+    wait: limited && 'retryAfterSeconds' in data && typeof data.retryAfterSeconds === 'number'
+      ? data.retryAfterSeconds : undefined,
   }
-  return 'Couldn’t verify the request. Check the seat map before trying again.'
 }
 
-function useCountdown(hold?: SeatHold) {
+function useCountdown(duration?: number) {
   const [seconds, setSeconds] = useState<number | null>(null)
   useEffect(() => {
-    if (!hold) return
-    // Use the remaining duration from PostgreSQL, even if the user's clock is off.
-    const duration = Date.parse(hold.expiresAt) - Date.parse(hold.serverTime)
+    if (duration === undefined) return
     const deadline = Date.now() + duration
     function tick() {
       const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
@@ -37,15 +39,28 @@ function useCountdown(hold?: SeatHold) {
     const timer = window.setInterval(tick, 500)
     tick()
     return () => window.clearInterval(timer)
-  }, [hold])
+  }, [duration])
   return seconds
 }
 
-export function HoldDialog({ showName, hold, holdError, onClose, refreshSeats }: Props) {
+function RetryNotice({ wait, onRetry }: { wait: number, onRetry: () => void }) {
+  const seconds = useCountdown(wait * 1000) ?? wait
+  return <div className="mt-5">
+    <p className="mb-4 text-slate-700" role="alert">
+      Too many hold attempts. Your selection is saved, but the seats are still available to others.
+    </p>
+    <button className="primary w-full" disabled={seconds > 0} onClick={onRetry}>
+      {seconds > 0 ? `Try again in ${seconds}s` : 'Try again'}
+    </button>
+  </div>
+}
+
+export function HoldDialog({ showName, hold, holdError, onClose, onRetry, refreshSeats }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [confirm, booking] = useConfirmBookingMutation()
   const [release, cancellation] = useReleaseHoldMutation()
-  const seconds = useCountdown(hold)
+  // Use the remaining duration from PostgreSQL, even if the user's clock is off.
+  const seconds = useCountdown(hold && Date.parse(hold.expiresAt) - Date.parse(hold.serverTime))
   const expired = seconds === 0 && !booking.isSuccess && !booking.isLoading
   const error = holdError || booking.error
   const busy = (!hold && !holdError) || booking.isLoading || cancellation.isLoading
@@ -77,7 +92,11 @@ export function HoldDialog({ showName, hold, holdError, onClose, refreshSeats }:
     if (cancellation.isError) {
       return <p role="alert" className="my-5 text-red-700">Couldn’t verify the release. Any remaining hold will expire automatically.</p>
     }
-    if (error) return <p role="alert" className="my-5 text-red-700">{requestError(error)}</p>
+    if (error) {
+      const { message, wait } = requestError(error)
+      if (wait) return <RetryNotice wait={wait} onRetry={onRetry} />
+      return <p role="alert" className="my-5 text-red-700">{message}</p>
+    }
     if (expired) {
       return <p role="alert" className="my-5">Your seats are no longer reserved. Check the map and choose again.</p>
     }

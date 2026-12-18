@@ -54,7 +54,8 @@ function BookingPage({ events, refetch }: { events: Show[], refetch: () => void 
   }
 
   function closeReview() {
-    dispatch(clearSeats())
+    const status = hold.error && 'status' in hold.error ? hold.error.status : undefined
+    if (status !== 429 && status !== 503) dispatch(clearSeats())
     hold.reset()
     setReviewing(false)
   }
@@ -123,6 +124,6 @@ function BookingPage({ events, refetch }: { events: Show[], refetch: () => void 
       </div>
     </section>
     {reviewing && <HoldDialog showName={show.name} hold={hold.data} holdError={hold.error}
-      onClose={closeReview} refreshSeats={refetch} />}
+      onClose={closeReview} onRetry={reviewSeats} refreshSeats={refetch} />}
   </div>
 }

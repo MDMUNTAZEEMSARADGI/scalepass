@@ -12,7 +12,7 @@ export const eventsApi = createApi({
     }),
     createHold: builder.mutation<SeatHold, BookingRequest>({
       query: (body) => ({ url: 'holds', method: 'POST', body }),
-      invalidatesTags: ['Events'],
+      invalidatesTags: (hold, error) => hold || error?.status === 409 ? ['Events'] : [],
     }),
     releaseHold: builder.mutation<void, string>({
       query: (holdToken) => ({ url: 'holds/release', method: 'POST', body: { holdToken } }),

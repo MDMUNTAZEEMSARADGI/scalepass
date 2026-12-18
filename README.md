@@ -1,27 +1,78 @@
 # ScalePass
 
-Pick up to four seats, hold them for five minutes, then confirm or release them. This local demo uses React, Redux Toolkit, RTK Query, Express and PostgreSQL. Confirming saves a booking without taking payment.
+A local event booking demo built with React, Redux Toolkit, Express, PostgreSQL and Redis. Pick up to four seats, hold them for five minutes, then confirm or release them. No payment is taken.
 
-## Start here · Temporary seat holds
+## Current lesson · Redis rate limiting
 
-A selection stays in the browser until you click **Hold & review**. PostgreSQL then protects the whole group while you decide. The timer is a display of the deadline. PostgreSQL makes the final decision.
+The four-seat limit caps **one selection**. A customer could still send many separate hold requests. ScalePass now allows **five attempts to create a hold per IP address in a 60-second window**, shared across events and API instances. Request six returns HTTP 429 before reaching PostgreSQL. Reading the map, confirming a booking and releasing seats remain available.
 
-### 1. Prepare the database
+### 1. Start the services and API
 
-Use Node.js 24, npm and Docker Desktop with Linux containers. Run these commands in PowerShell at the repository root. On a fresh checkout run `npm.cmd ci` first. No new npm packages are required for this lesson.
+Use Node.js 24, npm and Docker Desktop with Linux containers. Run these PowerShell commands from the project root. Skip the directory change if your checkout is elsewhere. On a fresh checkout or after pulling this lesson, run `npm.cmd ci` with the dev servers stopped to install the locked dependencies. Skip that step if the packages are already installed.
 
 ```powershell
 Set-Location "$HOME\Documents\Projects\scalepass"
 docker desktop start
-npm.cmd run db:up
+npm.cmd run services:up
 npm.cmd run db:setup
 docker compose ps
-docker compose exec -T db psql -U scalepass -d scalepass -c "\d booked_seats"
+docker compose exec -T redis redis-cli PING
+npm.cmd run dev
 ```
 
-Skip the first two lines if you are already in the project and Docker is running. Expect a healthy database on port 55432. Setup runs the [original schema](apps/api/db/001-bookings.sql) and [hold migration](apps/api/db/002-seat-holds.sql). It preserves existing bookings. Look for `hold_token` and `hold_until` on the seat table.
+Skip `docker desktop start` if Docker is running. The new `services:up` script starts both containers. Expect PostgreSQL on port 55432, Redis on 56379 and a reply of `PONG`. The database setup preserves existing bookings. If the app is already running, use a second terminal for the checks below. Open [ScalePass](http://127.0.0.1:5173/).
 
-### 2. Run a short countdown
+### 2. Trigger a 429 without holding any seats
+
+Start with a fresh window. If you recently clicked **Hold & review**, wait 60 seconds. In a second PowerShell terminal, run the following block from the repository root.
+
+```powershell
+$url = 'http://127.0.0.1:4000/api/holds'
+1..6 | ForEach-Object {
+  curl.exe -sS -i -H 'Content-Type: application/json' -d '{}' $url
+  Write-Output ''
+}
+docker compose exec -T redis redis-cli GET scalepass:rate:holds:127.0.0.1
+docker compose exec -T redis redis-cli TTL scalepass:rate:holds:127.0.0.1
+```
+
+The empty JSON body is deliberate. The [limiter](apps/api/src/rateLimit.ts) runs before [validation](apps/api/src/app.ts), so these requests exercise the counter without touching seat inventory.
+
+| Check | Expected result with default settings |
+| --- | --- |
+| Attempts 1–5 | HTTP 400 because the event ID is missing. `RateLimit-Remaining` falls from 4 to 0. |
+| Attempt 6 | HTTP 429 with `Retry-After` in seconds and a JSON message. |
+| Redis GET | `6` if there were no other attempts. Blocked requests also count. |
+| Redis TTL | Remaining lifetime in seconds. Additional requests do not extend it. |
+
+### 3. Try the browser countdown or check expiry in PowerShell
+
+- **Browser** — Immediately after the six requests, select a seat and click **Hold & review**. The local browser and terminal share the same IP quota. The dialog keeps your selection while the retry countdown runs. No seat is reserved yet. Click **Try again** when enabled, then **Release seats**. The five-minute seat timer is separate from the one-minute rate window.
+- **PowerShell** — To test expiry without creating a hold, leave the browser idle. Wait for the window to end, then run the commands below. Expect `-2` for the missing Redis key, then HTTP 400 and four remaining attempts in the new window.
+
+```powershell
+Start-Sleep -Seconds 61
+docker compose exec -T redis redis-cli TTL scalepass:rate:holds:127.0.0.1
+curl.exe -sS -i -H 'Content-Type: application/json' -d '{}' $url
+```
+
+### 4. Run the automated experiment
+
+```powershell
+npm.cmd run test:limits
+npm.cmd test
+npm.cmd run build
+```
+
+The [integration tests](apps/api/src/rateLimit.test.ts) start two Express instances with different Redis connections. They send 12 concurrent attempts against a shared counter. Five should reach validation and seven should return 429. Tests use temporary PostgreSQL schemas and separate expiring Redis keys. They leave your demo quota alone.
+
+Read the [Redis lab](docs/rate-limiting.md) for the installation command, a shorter window, the Lua script, outage behavior and troubleshooting.
+
+## Previous lesson · Temporary seat holds
+
+A selection stays in the browser until you click **Hold & review**. PostgreSQL then protects the group while you decide. If earlier checks used your quota, let the window expire before starting this exercise. The same five-attempt limit applies across both tabs.
+
+### Run a short countdown
 
 If the dev servers are running, stop them with Ctrl+C in their terminal before restarting. This override lasts for the current PowerShell session. The API reads it at startup.
 
@@ -32,7 +83,7 @@ npm.cmd run dev
 
 Open [ScalePass](http://127.0.0.1:5173/) in two tabs. Use the same event in both. If D1 or D2 is sold, substitute any two free seats. The map checks for changes every five seconds. Refresh the **other** tab if you want to check sooner.
 
-### 3. Test the feature in two tabs
+### Test the feature in two tabs
 
 | Test | Steps | Expected result |
 | --- | --- | --- |
@@ -50,9 +101,9 @@ Remove-Item Env:SCALEPASS_HOLD_SECONDS -ErrorAction SilentlyContinue
 npm.cmd run dev
 ```
 
-### 4. Run repeatable checks
+### Run repeatable checks
 
-Use a second PowerShell terminal at the repository root. Start PostgreSQL first. The tests launch their own API servers, work in temporary database schemas and leave demo seats unchanged.
+Use a second PowerShell terminal at the repository root. Start PostgreSQL and Redis first. The tests launch their own API servers, work in temporary database schemas and leave demo seats unchanged.
 
 ```powershell
 npm.cmd run test:holds
@@ -64,7 +115,7 @@ git diff --check
 
 Expect one competing hold to return 201 and the other 409. The [hold tests](apps/api/src/holds.test.ts) also cover group rollback, release versus confirmation, token mismatch, replay and expiry. They move a test deadline into the past so you do not need to wait. The [original race test](apps/api/src/race.test.ts) still checks direct bookings.
 
-### 5. Inspect PostgreSQL while a hold is active
+### Inspect PostgreSQL while a hold is active
 
 Run this from the second terminal while the countdown is visible. The query leaves the private token out of the output.
 
@@ -74,7 +125,7 @@ docker compose exec -T db psql -U scalepass -d scalepass -c "SELECT event_id, se
 
 Run it again after release, expiry or confirmation. The hold should disappear from this **active** list. An expired row can remain in storage until the next claim replaces it. There is at most one row for each event and seat pair.
 
-## How it works
+### How seat holds work
 
 1. [Redux](apps/web/src/booking.ts) stores the draft. [RTK Query](apps/web/src/eventsApi.ts) sends the selected seats and refreshes the map.
 2. [Express](apps/api/src/app.ts) checks the event, seat format, duplicates and four-seat limit. [claimSeats](apps/api/src/bookings.ts) inserts rows in seat order. On a duplicate key, PostgreSQL only replaces an expired hold. If one seat fails, the entire group rolls back.
@@ -91,6 +142,6 @@ See the [PowerShell API walkthrough](docs/seat-holds.md) for request bodies and 
 
 ## Demo limits
 
-Keep this app local. There is no login, payment, cancellation of confirmed bookings or protection against a customer creating many separate holds. Anyone with a hold token can use it. Refreshing or closing the holding tab loses its in-memory token, and the hold then expires automatically. A lost confirmation response can leave a saved booking. Check the database before retrying.
+Keep this app local. The IP limit applies only to `POST /api/holds`. It does not cap the total number of active holds or limit the separate direct booking API. There is no login, payment or cancellation of confirmed bookings. Anyone with a hold token can use it. Refreshing the holding tab loses its in-memory token, and the hold then expires automatically. A lost confirmation response can leave a saved booking. Check the database before retrying.
 
-Stop the app with Ctrl+C. Use `docker compose stop db` to stop PostgreSQL and keep the data.
+Stop the app with Ctrl+C. Use `docker compose stop db redis` to stop the containers. PostgreSQL keeps its data. Redis counters reset on restart.

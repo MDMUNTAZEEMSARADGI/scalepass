@@ -7,7 +7,8 @@
   },
   "dependencies": {
     "express": "^5.2.1",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "redis": "^5.12.5"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",

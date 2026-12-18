@@ -1,6 +1,6 @@
 # Lab · Inspect a temporary seat hold
 
-Start the app using the [README](../README.md). Open another PowerShell window. Use the default five minutes for this exercise so you have time to inspect each response.
+Start PostgreSQL, Redis and the app using the [README](../README.md). Open another PowerShell window. Use the default five minutes for this exercise so you have time to inspect each response. Each new hold attempt counts toward the [Redis limit](rate-limiting.md), including conflicts.
 
 ## Create a hold
 
@@ -68,6 +68,9 @@ PostgreSQL records a deadline on each seat. When another customer requests a sea
 There are two separate transactions. The first claims the seats and commits immediately. The second converts them into a booking if the token, event, exact seat set and deadline still match. A customer who leaves mid-checkout uses no database connection while the timer runs.
 
 ## Troubleshooting
+
+- **HTTP 429.** Wait for the time in `Retry-After` before creating a new hold. Confirmation and release are still available.
+- **HTTP 503 on a new hold.** Check `docker compose exec -T redis redis-cli PING` and run `npm.cmd run services:up` if needed.
 
 - **Column hold_token does not exist.** Run `npm.cmd run db:setup` at the repository root.
 - **HTTP 400.** Check the JSON body, event ID, token format and seat IDs. Send one to four distinct seats.

@@ -72,12 +72,12 @@ npm.cmd install -D -w @scalepass/api @types/pg@8 --no-audit --no-fund
 ```powershell
 docker desktop start --timeout 100
 docker version
-docker compose up -d --wait db
+npm.cmd run services:up
 npm.cmd run db:setup
 ```
 
 1. Skip the first line if Docker Desktop is already running. The server section of `docker version` confirms the engine is reachable.
-2. Compose reads [compose.yaml](../compose.yaml), downloads the image if missing, creates a named volume and starts the database. `-d` runs it in the background. `--wait` waits for the health check. `npm.cmd run db:up` is the same Compose command.
+2. The script runs `docker compose up -d --wait db redis`. Compose reads [compose.yaml](../compose.yaml), downloads missing images and creates a named PostgreSQL volume. Both services run in the background. The command waits for their health checks. `npm.cmd run db:up` starts PostgreSQL alone.
 3. The image initializes the user and database on an empty volume. [setup.ts](../apps/api/src/setup.ts) runs [001-bookings.sql](../apps/api/db/001-bookings.sql) and [002-seat-holds.sql](../apps/api/db/002-seat-holds.sql). Expect `ScalePass tables and demo events are ready.` Running it again preserves existing bookings.
 
 Check the server, tables, primary key and storage.
@@ -126,7 +126,7 @@ npm.cmd test
 npm.cmd run build
 ```
 
-The race test only needs the running database. It starts temporary API servers on free ports and creates randomly named PostgreSQL schemas. A schema is a separate namespace for tables. The tests remove their own schemas when finished. They do not clear the public tables.
+The API test harness needs PostgreSQL and Redis. It starts temporary API servers on free ports and creates randomly named PostgreSQL schemas and expiring Redis keys. A schema is a separate namespace for tables. The tests remove their own schemas when finished. They do not clear the public tables.
 
 Expected diagnostic from [race.test.ts](../apps/api/src/race.test.ts) with a fresh test fixture:
 
@@ -176,7 +176,7 @@ On a new database the sold counts are coast 10, orbit 13 and sundown 15. The sec
 ## 8. Stop, restart or troubleshoot
 
 - Stop the app with Ctrl+C in its terminal. Run `docker compose stop db` to stop PostgreSQL. The volume keeps your data. Avoid `docker compose down -v` because it deletes the volume.
-- Next time, open Docker Desktop, run `npm.cmd run db:up`, then `npm.cmd run dev`. You only need setup for a new database or missing tables.
+- Next time, open Docker Desktop, run `npm.cmd run services:up`, then `npm.cmd run dev`. Run setup for a new database or new migrations.
 - If the API cannot connect, check `docker compose ps` and `docker compose logs --tail 30 db`. Verify port 55432. If you see “relation does not exist”, run `npm.cmd run db:setup`.
 - If Windows reports no active Node version, this project was tested with Node 24.22.1. In the current PowerShell session, use the directory of the installed npm executable as shown below. This is the session-only adjustment used during setup.
 
