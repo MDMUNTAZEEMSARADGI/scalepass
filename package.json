@@ -10,9 +10,10 @@
     "test:race": "tsx --test apps/api/src/race.test.ts",
     "test:holds": "tsx --test apps/api/src/holds.test.ts",
     "test:limits": "tsx --test apps/api/src/rateLimit.test.ts",
+    "test:cache": "tsx --test apps/api/src/eventCache.test.ts",
     "dev": "concurrently -k -n api,web \"npm run dev -w @scalepass/api\" \"npm run dev -w @scalepass/web\"",
     "build": "tsc --noEmit && npm run build -w @scalepass/web",
-    "test": "tsx --test apps/api/src/app.test.ts apps/api/src/race.test.ts apps/api/src/holds.test.ts apps/api/src/rateLimit.test.ts apps/web/src/booking.test.ts"
+    "test": "tsx --test apps/api/src/app.test.ts apps/api/src/race.test.ts apps/api/src/holds.test.ts apps/api/src/rateLimit.test.ts apps/api/src/eventCache.test.ts apps/web/src/booking.test.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -5,12 +5,16 @@ import assert from 'node:assert/strict'
 import type { TestContext } from 'node:test'
 import { createApp } from './app.ts'
 import { createPool, setupDatabase } from './database.ts'
-import { createHoldLimiter, createRedis, type HoldLimits } from './rateLimit.ts'
+import { getEventSnapshot } from './bookings.ts'
+import { createEventCache } from './eventCache.ts'
+import { createHoldLimiter, type HoldLimits } from './rateLimit.ts'
+import { createRedis } from './redis.ts'
 
 export async function startApi(t: TestContext, limits: HoldLimits = {}) {
   // Both the Postgres schema and Redis keys are isolated from the local demo.
   const schema = 'test_' + randomUUID().replaceAll('-', '')
   const prefix = 'scalepass:rate:test:' + schema
+  const cacheKey = 'scalepass:cache:test:' + schema
   const pool = createPool(schema)
   const servers: Server[] = []
   const clients: ReturnType<typeof createRedis>[] = []
@@ -34,7 +38,8 @@ export async function startApi(t: TestContext, limits: HoldLimits = {}) {
     clients.push(redis)
     await redis.connect()
     const limiter = createHoldLimiter(redis, { ...limits, prefix })
-    const server = createApp(pool, limiter).listen(0, '127.0.0.1')
+    const cache = createEventCache(redis, () => getEventSnapshot(pool), 30, cacheKey)
+    const server = createApp(pool, limiter, cache).listen(0, '127.0.0.1')
     servers.push(server)
     await once(server, 'listening')
     const address = server.address()
@@ -42,5 +47,5 @@ export async function startApi(t: TestContext, limits: HoldLimits = {}) {
     return { api: 'http://127.0.0.1:' + address.port + '/api', redis }
   }
 
-  return { ...await startInstance(), pool, prefix, startInstance }
+  return { ...await startInstance(), pool, prefix, cacheKey, startInstance }
 }

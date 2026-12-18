@@ -2,19 +2,25 @@ import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import type { BookingRequest, ConfirmedBooking, SeatHold, Show } from '../../../packages/types/event.ts'
 
-export async function getEvents(pool: Pool, eventId?: string) {
-  const { rows } = await pool.query<Show>(`
+export async function getEventSnapshot(pool: Pool, eventId?: string) {
+  // Read the map and its earliest possible time-based change in the same snapshot.
+  const { rows } = await pool.query<Show & { nextExpiry: Date | null }>(`
     SELECT e.id, e.name, e.venue, e.starts_at AS "startsAt",
            e.price_in_rupees AS "priceInRupees",
            ARRAY(SELECT seat_id FROM booked_seats WHERE event_id = e.id
                  AND hold_token IS NULL ORDER BY seat_id) AS unavailable,
            ARRAY(SELECT seat_id FROM booked_seats WHERE event_id = e.id
-                 AND hold_until > statement_timestamp() ORDER BY seat_id) AS held
+                 AND hold_until > statement_timestamp() ORDER BY seat_id) AS held,
+           (SELECT MIN(hold_until) FROM booked_seats
+            WHERE hold_until > statement_timestamp()) AS "nextExpiry"
     FROM events e
     WHERE ($1::text IS NULL OR e.id = $1)
     ORDER BY e.starts_at, e.id
   `, [eventId ?? null])
-  return rows
+  return {
+    events: rows.map(({ nextExpiry, ...show }) => show),
+    nextExpiry: rows[0]?.nextExpiry ?? null,
+  }
 }
 
 type Outcome =

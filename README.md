@@ -2,13 +2,13 @@
 
 A local event booking demo built with React, Redux Toolkit, Express, PostgreSQL and Redis. Pick up to four seats, hold them for five minutes, then confirm or release them. No payment is taken.
 
-## Current lesson · Redis rate limiting
+## Current lesson · Redis caching for events
 
-The four-seat limit caps **one selection**. A customer could still send many separate hold requests. ScalePass now allows **five attempts to create a hold per IP address in a 60-second window**, shared across events and API instances. Request six returns HTTP 429 before reaching PostgreSQL. Reading the map, confirming a booking and releasing seats remain available.
+Every open seat map polls `GET /api/events` every five seconds. Redis now lets those requests reuse a public event list for up to **30 seconds**. Creating a hold, releasing seats or confirming a booking invalidates that list. It also expires at the next hold deadline if that comes first. PostgreSQL still checks availability and calculates the price when you book.
 
 ### 1. Start the services and API
 
-Use Node.js 24, npm and Docker Desktop with Linux containers. Run these PowerShell commands from the project root. Skip the directory change if your checkout is elsewhere. On a fresh checkout or after pulling this lesson, run `npm.cmd ci` with the dev servers stopped to install the locked dependencies. Skip that step if the packages are already installed.
+Use Node.js 24, npm and Docker Desktop with Linux containers. This lesson reuses the Redis client from rate limiting. No new package or database migration is needed. Run these PowerShell commands from the project root. Skip the directory change if your checkout is elsewhere. On a fresh checkout or after pulling this lesson, run `npm.cmd ci` with the dev servers stopped to install the locked dependencies. Skip that step if the packages are already installed.
 
 ```powershell
 Set-Location "$HOME\Documents\Projects\scalepass"
@@ -20,9 +20,66 @@ docker compose exec -T redis redis-cli PING
 npm.cmd run dev
 ```
 
-Skip `docker desktop start` if Docker is running. The new `services:up` script starts both containers. Expect PostgreSQL on port 55432, Redis on 56379 and a reply of `PONG`. The database setup preserves existing bookings. If the app is already running, use a second terminal for the checks below. Open [ScalePass](http://127.0.0.1:5173/).
+Skip `docker desktop start` if Docker is running. The `services:up` script starts both containers. Expect PostgreSQL on port 55432, Redis on 56379 and a reply of `PONG`. The database setup preserves existing bookings. If the app is already running, use a second terminal for the checks below. Open [ScalePass](http://127.0.0.1:5173/).
 
-### 2. Trigger a 429 without holding any seats
+### 2. See a cache miss followed by a hit
+
+In a second PowerShell terminal, open the repository root. Close any polling ScalePass tabs for this experiment so they cannot fill the cache first. The `DEL` command below evicts only the local event list. It leaves bookings, holds and rate-limit counters intact.
+
+```powershell
+$url = 'http://127.0.0.1:4000/api/events'
+$key = 'scalepass:cache:events:v1'
+docker compose exec -T redis redis-cli DEL $key
+1..2 | ForEach-Object {
+  curl.exe -sS -D - -o NUL $url | Select-String 'HTTP/|X-Cache:'
+}
+docker compose exec -T redis redis-cli TTL $key
+docker compose exec -T redis redis-cli GET $key
+```
+
+| What you see | What happened |
+| --- | --- |
+| `DEL` returns 0 or 1 | The key was already missing or one snapshot was evicted. |
+| First read · `X-Cache: MISS` | Express fetched the events from PostgreSQL and saved them to Redis. |
+| Second read · `X-Cache: HIT` | Redis supplied the same events without another database query. |
+| `TTL` and `GET` | Redis shows the seconds left and the cached JSON. Hits do not restart the timer. |
+| `X-Cache: BYPASS` | Express served a database result without using or publishing a cached copy. See the [cache lab](docs/event-caching.md). |
+
+### 3. Watch the key expire
+
+With the browser tabs still closed, run this in the same terminal. At the default setting, expect `-2` for the missing key, then a new `MISS`. This changes no seats.
+
+```powershell
+Start-Sleep -Seconds 31
+docker compose exec -T redis redis-cli TTL $key
+curl.exe -sS -D - -o NUL $url | Select-String 'HTTP/|X-Cache:'
+```
+
+### 4. Check that seat changes refresh the cache
+
+1. Open [ScalePass](http://127.0.0.1:5173/) and your browser's **Network** panel. Filter on `events`. Inspect the **Response Headers** for `X-Cache`.
+2. Choose a free seat and click **Hold & review**. The next event read reloads the list with the seat in `held`. Further polls can use the updated cache.
+3. Click **Release seats**. The next read removes that hold. If another tab already refreshed the list, your request can show a hit. Check the response body for the seat change.
+4. Repeat with the [15-second timer](#run-a-short-countdown) and let it expire. The cached list must stop showing the seat as held by the next poll. No confirmation or payment is needed.
+
+### 5. Run the automated checks
+
+```powershell
+npm.cmd run test:cache
+npm.cmd test
+npm.cmd run build
+git diff --check
+```
+
+The [cache tests](apps/api/src/eventCache.test.ts) use their own Redis keys and temporary PostgreSQL schemas. They measure query counts, exercise both booking paths, and simulate a disconnected Redis client. The invalidation warning during the outage test is expected.
+
+Read the [event caching lab](docs/event-caching.md) for the code walkthrough, shorter cache settings, fallback behavior and troubleshooting.
+
+## Previous lesson · Redis rate limiting
+
+The four-seat limit caps **one selection**. A customer could still send many separate hold requests. ScalePass now allows **five attempts to create a hold per IP address in a 60-second window**, shared across events and API instances. Request six returns HTTP 429 before reaching PostgreSQL. Reading the map, confirming a booking and releasing seats remain available.
+
+### Trigger a 429 without holding any seats
 
 Start with a fresh window. If you recently clicked **Hold & review**, wait 60 seconds. In a second PowerShell terminal, run the following block from the repository root.
 
@@ -45,7 +102,7 @@ The empty JSON body is deliberate. The [limiter](apps/api/src/rateLimit.ts) runs
 | Redis GET | `6` if there were no other attempts. Blocked requests also count. |
 | Redis TTL | Remaining lifetime in seconds. Additional requests do not extend it. |
 
-### 3. Try the browser countdown or check expiry in PowerShell
+### Try the browser countdown or check expiry in PowerShell
 
 - **Browser** — Immediately after the six requests, select a seat and click **Hold & review**. The local browser and terminal share the same IP quota. The dialog keeps your selection while the retry countdown runs. No seat is reserved yet. Click **Try again** when enabled, then **Release seats**. The five-minute seat timer is separate from the one-minute rate window.
 - **PowerShell** — To test expiry without creating a hold, leave the browser idle. Wait for the window to end, then run the commands below. Expect `-2` for the missing Redis key, then HTTP 400 and four remaining attempts in the new window.
@@ -56,7 +113,7 @@ docker compose exec -T redis redis-cli TTL scalepass:rate:holds:127.0.0.1
 curl.exe -sS -i -H 'Content-Type: application/json' -d '{}' $url
 ```
 
-### 4. Run the automated experiment
+### Run the automated experiment
 
 ```powershell
 npm.cmd run test:limits

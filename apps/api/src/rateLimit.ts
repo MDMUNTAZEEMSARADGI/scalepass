@@ -1,16 +1,5 @@
 import type { RequestHandler } from 'express'
-import { createClient } from 'redis'
-
-export function createRedis(reconnect = true) {
-  const client = createClient({
-    url: process.env.SCALEPASS_REDIS_URL ?? 'redis://127.0.0.1:56379',
-    socket: { connectTimeout: 2000, reconnectStrategy: reconnect ? undefined : false },
-    disableOfflineQueue: true,
-    commandOptions: { timeout: 1000 },
-  })
-  client.on('error', (error) => console.error('Redis connection error:', error.message))
-  return client
-}
+import type { RedisClient } from './redis.ts'
 
 // Redis runs the entire script atomically, even when several API instances call it.
 // Only the first request starts the timer. Further attempts never extend the window.
@@ -29,7 +18,7 @@ export interface HoldLimits {
 }
 
 export function createHoldLimiter(
-  redis: ReturnType<typeof createRedis>,
+  redis: RedisClient,
   { limit = 5, windowSeconds = 60, prefix = 'scalepass:rate:holds' }: HoldLimits = {},
 ): RequestHandler {
   if (!Number.isSafeInteger(limit) || limit < 1) {
