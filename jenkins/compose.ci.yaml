@@ -1,0 +1,24 @@
+services:
+  db:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  api:
+    image: scalepass-api:${SCALEPASS_IMAGE_TAG:-ci-local}
+  web:
+    image: scalepass-web:${SCALEPASS_IMAGE_TAG:-ci-local}
+    ports: !reset []
+  test:
+    profiles: [ci]
+    build:
+      context: .
+      dockerfile: jenkins/Test.Dockerfile
+    environment:
+      SCALEPASS_DATABASE_URL: postgresql://scalepass:scalepass_local@db:5432/scalepass
+      SCALEPASS_REDIS_URL: redis://redis:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["npm", "test"]

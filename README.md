@@ -52,6 +52,65 @@ docker compose --profile app down
 
 If port 8080 is already in use, change only the middle number in `127.0.0.1:8080:80` in `compose.yaml` and open the new port. If a service fails to become healthy, run `docker compose --profile app ps -a` and `docker compose --profile app logs --tail 50 api web db redis`. Avoid adding `-v` to `down` unless you intend to delete the local PostgreSQL data.
 
+## Jenkins lab · Test and build Docker images
+
+[Jenkinsfile](Jenkinsfile) defines the pipeline. Jenkins checks out a Git revision, runs the 46 automated tests against disposable PostgreSQL and Redis services, builds the API and web images, and starts both for an HTTP smoke test. On success the images are available on your local Docker Desktop daemon. This lab stops at image verification. Registry publishing and deployment are separate steps.
+
+### 1. Start Jenkins
+
+Start Docker Desktop with Linux containers. From the repository root in PowerShell, run:
+
+```powershell
+Set-Location 'C:\Users\munta\Documents\Projects\scalepass'
+docker compose -f jenkins/compose.yaml up -d --build
+docker compose -f jenkins/compose.yaml logs --tail 40 jenkins
+docker compose -f jenkins/compose.yaml exec -T jenkins docker compose version
+docker compose -f jenkins/compose.yaml exec -T jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+```
+
+Open [Jenkins on port 8090](http://127.0.0.1:8090/) and paste the initial password from your terminal. Follow the setup wizard and create a local admin account. The image already installs Pipeline and Git plugins, so you can skip additional plugin selection if prompted. The password file is for initial setup. On later visits, sign in with your admin account.
+
+The [Jenkins Compose file](jenkins/compose.yaml) keeps the job configuration and build history in `jenkins_home`. It mounts the Docker socket so pipeline steps can build images and start containers on Docker Desktop. That socket grants broad control over the Docker daemon. Keep this lab on loopback and run pipelines from repos you trust.
+
+### 2. Create the job
+
+1. Commit and push the ScalePass changes to the branch you want Jenkins to build. The job reads the committed `Jenkinsfile` and app files from Git.
+2. In Jenkins, choose **New Item**, name it `scalepass`, select **Pipeline**, and click **OK**.
+3. Under **Pipeline**, set **Definition** to **Pipeline script from SCM**, choose **Git**, and enter the repository clone URL. For a private repo, select a read-only Git credential stored in Jenkins.
+4. Set **Branches to build** to `*/main` or your learning branch. Set **Script Path** to `Jenkinsfile`, save, and click **Build Now**.
+5. Open the build’s **Console Output** and follow each stage. This setup uses a manual trigger. [Jenkins Pipeline documentation](https://www.jenkins.io/doc/book/pipeline/jenkinsfile/)
+
+### 3. Read the result
+
+| Stage | What to look for |
+| --- | --- |
+| Checkout | The commit SHA identifies the version Jenkins is testing. |
+| Test | Docker builds a Node test image with `npm ci`, starts healthy test databases, and runs `npm test`. A failure stops the image build stage. |
+| Build images | Compose builds the same API and web Dockerfiles used in the local Docker lesson. Both get a tag derived from the Jenkins job and build number. |
+| Smoke test | Jenkins starts the built images and checks the React page, its JavaScript bundle and three events through the Nginx proxy. |
+
+For a job named `scalepass`, build 1 tags the images `ci-jenkins-scalepass-1`. Use the exact tag printed in your build’s console.
+
+```powershell
+docker image ls scalepass-api
+docker image ls scalepass-web
+docker compose --profile app ps
+```
+
+[The CI override](jenkins/compose.ci.yaml) removes host port mappings and gives each build its own Compose project and PostgreSQL volume. Cleanup runs after success or failure and deletes the temporary CI volume. Your normal ScalePass stack on port 8080 uses its own project and data.
+
+### 4. See a failed build
+
+On a disposable learning branch, temporarily change a test assertion to an incorrect expected value. Commit and push that branch, point the job at it, then click **Build Now**. Find the assertion failure under **Test** and verify that **Build images** and **Smoke test** were skipped. Restore the correct assertion and run the job again. Compare the two console logs.
+
+To stop Jenkins and keep the job and build history, run:
+
+```powershell
+docker compose -f jenkins/compose.yaml stop
+```
+
+If a test cannot start, check the Jenkins console for Docker access errors or service health failures. The CI override uses Compose’s `!reset` syntax, so use a current Docker Desktop Compose plugin. If checkout fails, verify the clone URL, branch and Jenkins credential before debugging Docker.
+
 ## Environment files
 
 Only [`.env.example`](.env.example) belongs in Git. On a new checkout, run this once from the project root to create your private local file without overwriting an existing one.
