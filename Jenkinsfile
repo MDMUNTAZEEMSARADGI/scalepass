@@ -1,5 +1,9 @@
 pipeline {
     agent any
+    parameters {
+        booleanParam(name: 'PUBLISH_IMAGES', defaultValue: false, description: 'Push both verified images to Docker Hub.')
+        string(name: 'DOCKER_HUB_NAMESPACE', defaultValue: '', trim: true, description: 'Docker Hub username or organization that owns the image repositories.')
+    }
     options {
         skipDefaultCheckout()
         disableConcurrentBuilds()
@@ -33,6 +37,22 @@ pipeline {
             steps {
                 sh 'docker compose --profile app up -d --wait --no-build web'
                 sh 'docker compose run --rm -T --no-deps test node jenkins/smoke.mjs'
+            }
+        }
+        stage('Publish images') {
+            when {
+                expression { params.PUBLISH_IMAGES }
+            }
+            steps {
+                withEnv(["REGISTRY_NAMESPACE=${params.DOCKER_HUB_NAMESPACE}"]) {
+                    withCredentials([usernamePassword(
+                        credentialsId: 'scalepass-dockerhub',
+                        usernameVariable: 'REGISTRY_USERNAME',
+                        passwordVariable: 'REGISTRY_TOKEN'
+                    )]) {
+                        sh 'sh jenkins/publish-images.sh docker.io'
+                    }
+                }
             }
         }
     }

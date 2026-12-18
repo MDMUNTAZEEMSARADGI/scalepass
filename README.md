@@ -54,7 +54,7 @@ If port 8080 is already in use, change only the middle number in `127.0.0.1:8080
 
 ## Jenkins lab · Test and build Docker images
 
-[Jenkinsfile](Jenkinsfile) defines the pipeline. Jenkins checks out a Git revision, runs the 46 automated tests against disposable PostgreSQL and Redis services, builds the API and web images, and starts both for an HTTP smoke test. On success the images are available on your local Docker Desktop daemon. This lab stops at image verification. Registry publishing and deployment are separate steps.
+[Jenkinsfile](Jenkinsfile) defines the pipeline. Jenkins checks out a Git revision, runs the 46 automated tests against disposable PostgreSQL and Redis services, builds the API and web images, and starts both for an HTTP smoke test. The verified images are available on Docker Desktop. You can also enable the [Docker Hub publish stage](#publish-the-verified-images-to-docker-hub).
 
 ### 1. Start Jenkins
 
@@ -110,6 +110,40 @@ docker compose -f jenkins/compose.yaml stop
 ```
 
 If a test cannot start, check the Jenkins console for Docker access errors or service health failures. The CI override uses Compose’s `!reset` syntax, so use a current Docker Desktop Compose plugin. If checkout fails, verify the clone URL, branch and Jenkins credential before debugging Docker.
+
+### Publish the verified images to Docker Hub
+
+Publishing is off by default. When enabled, Jenkins runs **Publish images** after **Smoke test** and pushes the exact two images it already tested, with the same build tag. For example, build 2 of the `scalepass` job pushes `docker.io/YOUR_NAMESPACE/scalepass-api:ci-jenkins-scalepass-2` and `docker.io/YOUR_NAMESPACE/scalepass-web:ci-jenkins-scalepass-2`. The running application keeps its current images.
+
+#### 1. Set up credentials
+
+1. In Docker Hub, create repositories named **scalepass-api** and **scalepass-web** under your user or organization. Choose private visibility if access should be restricted. Record the lowercase namespace that owns both repositories.
+2. In Docker Hub, go to **Account settings → Personal access tokens**. Create a token with **Read & Write** access, and set an expiry. Your account needs permission to push to both repositories. [Docker Hub token instructions](https://docs.docker.com/security/access-tokens/)
+3. In Jenkins, go to **Manage Jenkins → Credentials → System → Global credentials (unrestricted) → Add Credentials**. Choose **Username with password**. Enter your Docker Hub username, paste the token into **Password**, and set **ID** to `scalepass-dockerhub`. If the repositories live under an organization, the username is still the account used to create the token. [Jenkins credentials binding](https://www.jenkins.io/doc/pipeline/steps/credentials-binding/)
+
+The [publish script](jenkins/publish-images.sh) receives the credential just for the publish step. It passes the token to `docker login` via standard input, tags the two images, pushes them and removes its temporary Docker config when it exits. Use a trusted branch for publishing. [Docker login reference](https://docs.docker.com/reference/cli/docker/login/)
+
+#### 2. Run and verify
+
+Rebuild the Jenkins controller image to ensure the credentials plugin is installed. The existing Jenkins home volume retains your job and credentials.
+
+```powershell
+docker compose -f jenkins/compose.yaml up -d --build
+```
+
+1. Commit and push the updated pipeline. Run the job once with publishing disabled to pick up the parameters. **Publish images** should be skipped and the build should succeed.
+2. Choose **Build with Parameters**. Tick **PUBLISH_IMAGES**, enter your namespace in **DOCKER_HUB_NAMESPACE**, and click **Build**.
+3. In **Console Output**, look for **Smoke test** to pass first, then two `Published` lines. Open the **Tags** tab in each Docker Hub repository and check that both have the exact tag printed by Jenkins.
+4. To verify both manifests from PowerShell, use the namespace and tag from that run. For private repositories, sign in locally first with `docker login --username YOUR_DOCKER_HUB_USERNAME` and enter a token when prompted.
+
+```powershell
+$scalePassNamespace = 'YOUR_NAMESPACE'
+$scalePassBuildTag = 'ci-jenkins-scalepass-2'
+docker manifest inspect "docker.io/$scalePassNamespace/scalepass-api:${scalePassBuildTag}"
+docker manifest inspect "docker.io/$scalePassNamespace/scalepass-web:${scalePassBuildTag}"
+```
+
+For the failure drill above, enable publishing on a trusted learning branch with the intentional test failure. Verify that Jenkins skips **Publish images** and that Docker Hub has no tags for that build. If publishing itself fails, check the credential ID, repository names and token permissions. If the first push succeeded and the second failed, its tag stays in the registry. The next successful build publishes both images with its own tag.
 
 ## Environment files
 
