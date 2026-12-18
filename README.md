@@ -2,6 +2,28 @@
 
 A local event booking demo built with React, Redux Toolkit, Express, PostgreSQL and Redis. Pick up to four seats, hold them for five minutes, then confirm or release them. No payment is taken.
 
+## Environment files
+
+Only [`.env.example`](.env.example) belongs in Git. On a new checkout, run this once from the project root to create your private local file without overwriting an existing one.
+
+```powershell
+if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
+git status --short --ignored -- .env*
+```
+
+Expect `!!` beside each private file. The example leaves both URLs commented so the local API uses the Docker defaults. Restart the API after editing a file. Variables already set in PowerShell or by a deployment platform take precedence.
+
+| Environment | Private file at project root | Command |
+| --- | --- | --- |
+| Local Docker demo | `.env.local` | `npm.cmd run dev` (API and web) |
+| Development | `.env.development` | `npm.cmd run api -- development` |
+| Staging | `.env.staging` | `npm.cmd run api -- staging` |
+| Production | `.env.production` | `npm.cmd run api -- production` |
+
+For each nonlocal environment, copy the example to the corresponding private file and supply **both** `SCALEPASS_DATABASE_URL` and `SCALEPASS_REDIS_URL`, or inject them through your deployment platform. Use separate databases, Redis instances and credentials for each environment. Keep secrets out of Git and the frontend.
+
+The profile commands start the API on loopback port 4000. They do not provision services, deploy code or migrate databases. Run one API profile at a time. Keep `npm.cmd run db:setup` local because it loads `.env.local` and inserts demo records. Tests and k6 use local defaults or shell variables, so clear any remote URLs from the shell before running them.
+
 ## Current lesson · Cache stampedes and performance testing with k6
 
 When the event list expires, 20 people can open the seat map before the first query finishes. If each server reloads the same data, the database gets a burst of duplicate work. This is a **cache stampede**. ScalePass uses a short Redis lock so one API instance fills the cache while others wait for the result.
