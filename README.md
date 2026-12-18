@@ -2,27 +2,73 @@
 
 A local event booking demo built with React, Redux Toolkit, Express, PostgreSQL and Redis. Pick up to four seats, hold them for five minutes, then confirm or release them. No payment is taken.
 
-## Current lesson · Redis caching for events
+## Current lesson · Cache stampedes and performance testing with k6
 
-Every open seat map polls `GET /api/events` every five seconds. Redis now lets those requests reuse a public event list for up to **30 seconds**. Creating a hold, releasing seats or confirming a booking invalidates that list. It also expires at the next hold deadline if that comes first. PostgreSQL still checks availability and calculates the price when you book.
+When the event list expires, 20 people can open the seat map before the first query finishes. If each server reloads the same data, the database gets a burst of duplicate work. This is a **cache stampede**. ScalePass uses a short Redis lock so one API instance fills the cache while others wait for the result.
 
 ### 1. Start the services and API
 
-Use Node.js 24, npm and Docker Desktop with Linux containers. This lesson reuses the Redis client from rate limiting. No new package or database migration is needed. Run these PowerShell commands from the project root. Skip the directory change if your checkout is elsewhere. On a fresh checkout or after pulling this lesson, run `npm.cmd ci` with the dev servers stopped to install the locked dependencies. Skip that step if the packages are already installed.
+Use PowerShell, Node.js 24, npm and Docker Desktop with Linux containers. Run these commands from the repository root. Skip `docker desktop start` if Docker is already running. On a fresh checkout, run `npm.cmd ci` after changing directories, with the dev servers stopped.
 
 ```powershell
 Set-Location "$HOME\Documents\Projects\scalepass"
 docker desktop start
 npm.cmd run services:up
-npm.cmd run db:setup
 docker compose ps
 docker compose exec -T redis redis-cli PING
+docker pull grafana/k6:1.4.2
+docker run --rm grafana/k6:1.4.2 version
+```
+
+Expect PostgreSQL on port 55432, Redis on 56379, a reply of `PONG` and k6 v1.4.2. Docker runs k6 in a temporary container. This lesson adds no npm packages or database migrations.
+
+The tests and k6 start their own API instances. **For the browser demo only**, run the following commands in a separate terminal at the project root. Database setup preserves existing bookings. Open [ScalePass](http://127.0.0.1:5173/).
+
+```powershell
+npm.cmd run db:setup
 npm.cmd run dev
 ```
 
-Skip `docker desktop start` if Docker is running. The `services:up` script starts both containers. Expect PostgreSQL on port 55432, Redis on 56379 and a reply of `PONG`. The database setup preserves existing bookings. If the app is already running, use a second terminal for the checks below. Open [ScalePass](http://127.0.0.1:5173/).
+### 2. Reproduce a cold cache race
 
-### 2. See a cache miss followed by a hit
+```powershell
+npm.cmd run test:stampede
+```
+
+Look for **20 reads across 2 independent caches, 1 PostgreSQL query**. The [six tests](apps/api/src/stampede.test.ts) also check recovery after errors, a crashed owner, a late owner, a busy lock and a Redis outage.
+
+### 3. Compare the same workload three ways
+
+```powershell
+npm.cmd run perf:events
+```
+
+Each row starts with an empty cache. k6 sends 20 virtual users to two API instances, with 10 reads per user. It only calls `GET /api/events`. The runner uses a temporary PostgreSQL schema and separate Redis keys. You can leave your demo running.
+
+| Mode | What the servers share | Event queries to expect for 200 requests |
+| --- | --- | --- |
+| `uncached` | Every read goes to PostgreSQL | 200 |
+| `local` | Redis holds the finished list. Each instance shares its own pending query. | Usually 2 if the first reads overlap |
+| `redis` | A Redis lock also coordinates the first query across both instances. | 1 |
+
+Check `failures` first. Expect zero in each row. Then compare `queries` and `p95ms`. In one local run, coordination reduced two queries to one while p95 rose from 19.67 ms to 24.53 ms. Waiting can cost time even when it saves database work.
+
+Read the [step-by-step k6 lab](docs/stampede-k6.md) for the code walkthrough, measured results, thresholds and troubleshooting.
+
+### 4. Check the whole project
+
+```powershell
+npm.cmd run test:cache
+npm.cmd test
+npm.cmd run build
+git diff --check
+```
+
+## Previous lesson · Redis caching for events
+
+Every open seat map polls `GET /api/events` every five seconds. Redis now lets those requests reuse a public event list for up to **30 seconds**. Creating a hold, releasing seats or confirming a booking invalidates that list. It also expires at the next hold deadline if that comes first. PostgreSQL still checks availability and calculates the price when you book.
+
+### See a cache miss followed by a hit
 
 In a second PowerShell terminal, open the repository root. Close any polling ScalePass tabs for this experiment so they cannot fill the cache first. The `DEL` command below evicts only the local event list. It leaves bookings, holds and rate-limit counters intact.
 
@@ -42,10 +88,11 @@ docker compose exec -T redis redis-cli GET $key
 | `DEL` returns 0 or 1 | The key was already missing or one snapshot was evicted. |
 | First read · `X-Cache: MISS` | Express fetched the events from PostgreSQL and saved them to Redis. |
 | Second read · `X-Cache: HIT` | Redis supplied the same events without another database query. |
+| `X-Cache: COALESCED` | This request arrived during a miss and reused another request’s work. Look for `shared` in the k6 table. |
 | `TTL` and `GET` | Redis shows the seconds left and the cached JSON. Hits do not restart the timer. |
 | `X-Cache: BYPASS` | Express served a database result without using or publishing a cached copy. See the [cache lab](docs/event-caching.md). |
 
-### 3. Watch the key expire
+### Watch the key expire
 
 With the browser tabs still closed, run this in the same terminal. At the default setting, expect `-2` for the missing key, then a new `MISS`. This changes no seats.
 
@@ -55,14 +102,14 @@ docker compose exec -T redis redis-cli TTL $key
 curl.exe -sS -D - -o NUL $url | Select-String 'HTTP/|X-Cache:'
 ```
 
-### 4. Check that seat changes refresh the cache
+### Check that seat changes refresh the cache
 
 1. Open [ScalePass](http://127.0.0.1:5173/) and your browser's **Network** panel. Filter on `events`. Inspect the **Response Headers** for `X-Cache`.
 2. Choose a free seat and click **Hold & review**. The next event read reloads the list with the seat in `held`. Further polls can use the updated cache.
 3. Click **Release seats**. The next read removes that hold. If another tab already refreshed the list, your request can show a hit. Check the response body for the seat change.
 4. Repeat with the [15-second timer](#run-a-short-countdown) and let it expire. The cached list must stop showing the seat as held by the next poll. No confirmation or payment is needed.
 
-### 5. Run the automated checks
+### Run the automated checks
 
 ```powershell
 npm.cmd run test:cache
