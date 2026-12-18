@@ -36,11 +36,13 @@ const limitHolds = createHoldLimiter(redis, {
 const pool = createPool()
 const cache = createEventCache(redis, () => getEventSnapshot(pool), optionalNumber(process.env.SCALEPASS_EVENT_CACHE_SECONDS))
 const app = createApp(pool, limitHolds, cache, optionalNumber(process.env.SCALEPASS_HOLD_SECONDS))
+if (process.env.SCALEPASS_TRUST_PROXY === '1') app.set('trust proxy', 1)
 
 // The rest of the API can start while Redis connects or recovers.
 redis.connect().catch((error) => console.error('Redis unavailable:', error.message))
 
-app.listen(4000, '127.0.0.1', (error) => {
+const host = process.env.SCALEPASS_HOST ?? '127.0.0.1'
+app.listen(4000, host, (error) => {
   if (error) throw error
-  console.log('Events API running at http://127.0.0.1:4000/api/events')
+  console.log(`Events API listening on ${host}:4000`)
 })

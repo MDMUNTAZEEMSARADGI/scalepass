@@ -1,4 +1,42 @@
 services:
+  web:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  api:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      SCALEPASS_HOST: 0.0.0.0
+      # The API is reachable from Compose. Nginx sets the single forwarded address.
+      SCALEPASS_TRUST_PROXY: "1"
+      SCALEPASS_DATABASE_URL: postgresql://scalepass:scalepass_local@db:5432/scalepass
+      SCALEPASS_REDIS_URL: redis://redis:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # Run the existing local demo setup before starting Express.
+    command: ["sh", "-c", "node apps/api/src/setup.ts && exec node apps/api/src/server.ts production"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/events').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
   redis:
     image: redis:7
     ports:

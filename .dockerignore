@@ -1,0 +1,9 @@
+.git
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/*.log
+**/*.test.ts
+apps/api/performance
+docs

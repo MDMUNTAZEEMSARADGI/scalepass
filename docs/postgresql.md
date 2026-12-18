@@ -25,7 +25,7 @@ Look for a healthy `db` service, `127.0.0.1:55432` and `accepting connections`. 
 Docker Desktop runs the PostgreSQL server in a Linux container on this PC. Windows runs Node.js and the browser. The PostgreSQL terminal client, `psql`, is already inside the container. You can run every database check below without a separate Windows installation of PostgreSQL or pgAdmin.
 
 ```text
-Browser 127.0.0.1:5173
+Browser 127.0.0.1:5174
   → Vite forwards /api to Express on 127.0.0.1:4000
   → Node's pg driver connects to 127.0.0.1:55432
   → Docker forwards that port to PostgreSQL on port 5432
@@ -99,7 +99,7 @@ docker volume inspect scalepass_pgdata --format '{{.Name}}'
 
 ## 4. Start the app and check the API
 
-In one terminal run `npm.cmd run dev` unless the app is already running. Open [ScalePass](http://127.0.0.1:5173/). Use a second PowerShell terminal in the same folder for these checks.
+In one terminal run `npm.cmd run dev` unless the app is already running. Open [ScalePass](http://127.0.0.1:5174/). Use a second PowerShell terminal in the same folder for these checks.
 
 ```powershell
 $api = 'http://127.0.0.1:4000/api'

@@ -2,6 +2,56 @@
 
 A local event booking demo built with React, Redux Toolkit, Express, PostgreSQL and Redis. Pick up to four seats, hold them for five minutes, then confirm or release them. No payment is taken.
 
+## Run the full stack in Docker
+
+Start Docker Desktop with Linux containers. Open PowerShell and run these commands from the repository root. Docker installs the npm dependencies inside the build, so a fresh checkout can run this without a host Node.js installation.
+
+```powershell
+Set-Location 'C:\Users\munta\Documents\Projects\scalepass'
+docker compose --profile app up --build -d --wait
+docker compose --profile app ps
+```
+
+Expect four healthy services named `web`, `api`, `db` and `redis`. Open [ScalePass in Docker](http://127.0.0.1:8080/). The `app` profile includes both application containers. The existing `npm.cmd run services:up` and `npm.cmd run dev` workflow still serves the host frontend on port 5174 and the host API on port 4000.
+
+### Follow a request
+
+```text
+Browser at 127.0.0.1:8080
+  -> web:80 (Nginx serves the React build)
+  -> api:4000 (Nginx forwards /api/ requests to Express)
+  -> db:5432 and redis:6379 (Compose service names)
+```
+
+- The [web Dockerfile](apps/web/Dockerfile) uses Node to run Vite in the first stage. It copies the generated files into an Nginx image in the second stage. [Nginx](apps/web/nginx.conf) serves those files and forwards requests to the API on the same browser origin.
+- The [API Dockerfile](apps/api/Dockerfile) installs the API workspace's runtime packages from the root lockfile. Node 24 runs the existing TypeScript entry point. Compose first waits for PostgreSQL and Redis, then runs the local demo database setup and starts Express.
+- The build context is the repository root because both apps use shared files under `packages/`. [.dockerignore](.dockerignore) excludes private env files, local dependencies and build output. [Compose](compose.yaml) supplies the local container URLs at runtime. PostgreSQL uses the existing `pgdata` volume, so the host and container app workflows see the same local bookings.
+
+### Test it
+
+```powershell
+curl.exe -fsS -o NUL -w '%{http_code}\n' http://127.0.0.1:8080/
+curl.exe -fsS -i http://127.0.0.1:8080/api/events
+docker compose --profile app logs --tail 30 api web
+```
+
+Expect HTTP 200 for both requests. The second response should contain a JSON array of events and an `X-Cache` header. It may already show `HIT` because the health check reads the events endpoint. In the browser, choose a free seat, click **Hold & review**, then **Release seats**. This exercises a write through Nginx and Express without creating a confirmed booking.
+
+### Rebuild and stop
+
+```powershell
+# Rebuild after changing application code
+docker compose --profile app up --build -d --wait
+
+# Stop only the application containers and keep PostgreSQL and Redis running
+docker compose --profile app stop web api
+
+# Or remove the whole stack's containers and keep the PostgreSQL volume
+docker compose --profile app down
+```
+
+If port 8080 is already in use, change only the middle number in `127.0.0.1:8080:80` in `compose.yaml` and open the new port. If a service fails to become healthy, run `docker compose --profile app ps -a` and `docker compose --profile app logs --tail 50 api web db redis`. Avoid adding `-v` to `down` unless you intend to delete the local PostgreSQL data.
+
 ## Environment files
 
 Only [`.env.example`](.env.example) belongs in Git. On a new checkout, run this once from the project root to create your private local file without overwriting an existing one.
@@ -44,7 +94,7 @@ docker run --rm grafana/k6:1.4.2 version
 
 Expect PostgreSQL on port 55432, Redis on 56379, a reply of `PONG` and k6 v1.4.2. Docker runs k6 in a temporary container. This lesson adds no npm packages or database migrations.
 
-The tests and k6 start their own API instances. **For the browser demo only**, run the following commands in a separate terminal at the project root. Database setup preserves existing bookings. Open [ScalePass](http://127.0.0.1:5173/).
+The tests and k6 start their own API instances. **For the browser demo only**, run the following commands in a separate terminal at the project root. Database setup preserves existing bookings. Open [ScalePass](http://127.0.0.1:5174/).
 
 ```powershell
 npm.cmd run db:setup
@@ -126,7 +176,7 @@ curl.exe -sS -D - -o NUL $url | Select-String 'HTTP/|X-Cache:'
 
 ### Check that seat changes refresh the cache
 
-1. Open [ScalePass](http://127.0.0.1:5173/) and your browser's **Network** panel. Filter on `events`. Inspect the **Response Headers** for `X-Cache`.
+1. Open [ScalePass](http://127.0.0.1:5174/) and your browser's **Network** panel. Filter on `events`. Inspect the **Response Headers** for `X-Cache`.
 2. Choose a free seat and click **Hold & review**. The next event read reloads the list with the seat in `held`. Further polls can use the updated cache.
 3. Click **Release seats**. The next read removes that hold. If another tab already refreshed the list, your request can show a hit. Check the response body for the seat change.
 4. Repeat with the [15-second timer](#run-a-short-countdown) and let it expire. The cached list must stop showing the seat as held by the next poll. No confirmation or payment is needed.
@@ -207,7 +257,7 @@ $env:SCALEPASS_HOLD_SECONDS = '15'
 npm.cmd run dev
 ```
 
-Open [ScalePass](http://127.0.0.1:5173/) in two tabs. Use the same event in both. If D1 or D2 is sold, substitute any two free seats. The map checks for changes every five seconds. Refresh the **other** tab if you want to check sooner.
+Open [ScalePass](http://127.0.0.1:5174/) in two tabs. Use the same event in both. If D1 or D2 is sold, substitute any two free seats. The map checks for changes every five seconds. Refresh the **other** tab if you want to check sooner.
 
 ### Test the feature in two tabs
 
